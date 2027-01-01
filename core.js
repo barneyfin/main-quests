@@ -28,6 +28,8 @@ const Core = (() => {
   };
   const checkKey = (q, w) => q + '-' + w;
   const check = (d, q, w) => d.checks[checkKey(q, w)];
+  // A week off: the quest isn't asked for or scored. The plan can set one ahead, and the switch in the app overrides it.
+  const isOff = (plan, d, q, w) => d.off[checkKey(q, w)] ?? !!(plan.off && plan.off[q] || []).includes(w);
   // The first day a tick can still be earned: last night for a bedtime, else today.
   const openFrom = (h, t) => h.lastNight ? add(t, -1) : t;
   const reach = (plan, d, q, w, t) => {
@@ -44,6 +46,7 @@ const Core = (() => {
   const over = (plan, w, t) => t > add(monday(plan, w), 7);
   // What to show for a quest: a light, or what is still possible while the week runs.
   const light = (plan, d, q, w, t) => {
+    if (isOff(plan, d, q, w)) return 'off';
     const s = score(plan, d, q, w);
     if (s.level === 'G') return 'G';
     if (over(plan, w, t)) { const c = check(d, q, w); return s.level === 'A' && !(c && c.plan) ? 'P' : s.level; } // P: amber without a plan, so red
@@ -51,11 +54,11 @@ const Core = (() => {
     return best >= s.green ? 'reach' : best >= s.amber ? 'best' : 'R';
   };
   // Today's habits, each with the day its tick belongs to.
-  const list = (plan, t) => {
+  const list = (plan, d, t) => {
     const out = [];
     for (const h of plan.habits) {
       const k = openFrom(h, t);
-      if (inPlan(plan, k) && h.from <= stageOf(plan, weekOf(plan, k)) && h.days.includes(dow(k))) out.push({ h, k });
+      if (inPlan(plan, k) && h.from <= stageOf(plan, weekOf(plan, k)) && h.days.includes(dow(k)) && !isOff(plan, d, h.quest, weekOf(plan, k))) out.push({ h, k });
     }
     return out;
   };
@@ -63,12 +66,12 @@ const Core = (() => {
   const catchUp = (plan, d, t) => {
     if (!inPlan(plan, t)) return [];
     const w = weekOf(plan, t), s = stageOf(plan, w), i = dow(t);
-    return plan.habits.filter(h => h.anyDay && h.from <= s && !h.days.includes(i) &&
+    return plan.habits.filter(h => h.anyDay && h.from <= s && !isOff(plan, d, h.quest, w) && !h.days.includes(i) &&
       (has(d, h.id, t) || ticksIn(plan, d, h, w) < h.days.filter(x => x < i).length)).map(h => ({ h, k: t }));
   };
   // Check-ins waiting today. Each shows from its own day until it's saved, for up to `keep` days.
   const checksDue = (plan, d, t) => plan.quests.flatMap(q => [weekOf(plan, t) - 1, weekOf(plan, t)].filter(w => {
-    if (w < 0 || w >= plan.weeks) return false;
+    if (w < 0 || w >= plan.weeks || isOff(plan, d, q.id, w)) return false;
     const day = add(monday(plan, w), q.checkDay), n = diff(day, t);
     return n >= 0 && n <= q.keep && (n === 0 || !check(d, q.id, w));
   }).map(w => ({ q, w })));
@@ -87,7 +90,7 @@ const Core = (() => {
     const all = plan.side || [], done = Object.entries(d.side).map(([id, x]) => ({ id, name: (all.find(q => q.id === id) || x).name, on: x.on })).sort((a, b) => a.on < b.on ? 1 : -1);
     return { open: all.filter(q => !d.side[q.id]), done };
   };
-  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, side: {}, lastBackup: '' });
+  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, side: {}, off: {}, lastBackup: '' });
   // Reads a file he picks. A start file changes the plan and only fills gaps; a backup replaces everything.
   const read = (text, now) => {
     let f; try { f = JSON.parse(text); } catch { throw new Error('That file isn’t a Main Quests file.'); }
@@ -98,6 +101,6 @@ const Core = (() => {
     return { plan: p, data: { ...d, weights: { ...(f.weights || {}), ...d.weights } } };
   };
   const write = s => JSON.stringify({ app: 'main-quests', v: 1, kind: 'backup', plan: s.plan, data: s.data });
-  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, reach, over, light, list, catchUp, checksDue, review, sideList, blank, read, write };
+  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, isOff, reach, over, light, list, catchUp, checksDue, review, sideList, blank, read, write };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

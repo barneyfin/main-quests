@@ -8,7 +8,7 @@
     check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', today: '<circle cx="12" cy="12" r="8.500"/><path d="M8.500 12.300l2.500 2.500 4.500-5"/>', week: '<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/>',
     side: '<path d="M6 21V4M6 4.500c4-2 7 2 12 0v9c-5 2-8-2-12 0"/>',
     quarter: '<path d="M4 20V4M4 20h16M8 16v-4M12.500 16V8M17 16v-6"/>', more: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/>',
-    warn: '<path d="M12 4l9 16H3L12 4ZM12 10v4M12 17v.1"/>', cross: '<circle cx="12" cy="12" r="9"/><path d="M12 7.500v5.500M12 16v.1"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>'
+    pause: '<path d="M9 6v12M15 6v12"/>', warn: '<path d="M12 4l9 16H3L12 4ZM12 10v4M12 17v.1"/>', cross: '<circle cx="12" cy="12" r="9"/><path d="M12 7.500v5.500M12 16v.1"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>'
   };
   const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n] || I.check}</svg>`;
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -34,7 +34,7 @@
   const ask = (q, yes) => new Promise(ok => { const d = $('#ask'); d.querySelector('p').textContent = q; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.onclose = () => ok(d.returnValue === 'yes'); d.showModal(); });
 
   // ---- pieces ----
-  const LIGHT = { G: ['G', 'check', 'Green'], A: ['A', 'warn', 'Amber'], R: ['R', 'cross', 'Red'], P: ['R', 'cross', 'Red, no plan'], reach: ['B', 'today', 'Green in reach'], best: ['A', 'warn', 'Amber at best'] };
+  const LIGHT = { G: ['G', 'check', 'Green'], A: ['A', 'warn', 'Amber'], R: ['R', 'cross', 'Red'], P: ['R', 'cross', 'Red, no plan'], reach: ['B', 'today', 'Green in reach'], best: ['A', 'warn', 'Amber at best'], off: ['B', 'pause', 'Week off'] };
   const chip = l => `<span class="light ${LIGHT[l][0]}">${ic(LIGHT[l][1])}${LIGHT[l][2]}</span>`;
   const toGreen = s => s.n >= s.green ? 'Green reached' : `${s.green - s.n} to green`;
   const ring = (q, s) => { const c = 2 * Math.PI * 28; return `<div class="ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#1C3B66"/>${s.n ? `<circle class="v" cx="32" cy="32" r="28" stroke="var(--${q})" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.min(1, s.n / s.total))}"/>` : ''}</svg><b>${s.n}</b></div>`; };
@@ -73,13 +73,13 @@
   // ---- screens ----
   const hero = (h1, d, big, p) => `<section class="hero">${Art.scene(p)}<div><h1>${h1}</h1><p class="d">${d}</p></div><p class="big">${big}</p></section>`;
   const today = () => {
-    const w = C.weekOf(P(), T), L = C.list(P(), T);
+    const w = C.weekOf(P(), T), L = C.list(P(), D(), T);
     if (w < 0) { const n = C.diff(T, P().start); return hero(dl(T), `Starts ${dl(P().start)}`, `${n}<small>day${n === 1 ? '' : 's'} to go</small>`, 0) + `<section class="card"><h2>Before you start</h2><p class="mut" style="margin-top:8px">Set your alarms from the More tab. Ticking opens on ${dl(P().start)}.</p><button class="go" data-go="more">See the alarms</button></section>`; }
     const n = L.filter(x => C.has(D(), x.h.id, x.k)).length, cu = C.catchUp(P(), D(), T);
     if (w >= P().weeks) return hero(dl(T), 'The 12 weeks are done', 'Review<small>time</small>', 1) + (L.length ? `<div class="sec"><h2>One last tick</h2></div>${L.map(row).join('')}` : '') + C.checksDue(P(), D(), T).map(checkCard).join('') + `<button class="go" data-go="quarter">See the quarter</button>`;
     const all = L.length && n === L.length;
     return hero(dl(T), `Week ${w + 1} of ${P().weeks}`, L.length ? `${n}<small>of ${L.length} done</small>` : '<small>Nothing to tick today</small>', L.length ? n / L.length : 1) + broken() +
-      `<div class="rings">${P().quests.map(q => { const s = C.score(P(), D(), q.id, w); return `<button class="card" data-go="week">${ring(tone(q.id), s)}<span><strong style="color:var(--ink)">${esc(q.name)}</strong><span>of ${s.total} ticks</span><span>${toGreen(s)}</span></span></button>`; }).join('')}</div>` + alarmCard() +
+      `<div class="rings">${P().quests.map(q => { if (C.isOff(P(), D(), q.id, w)) return `<button class="card" data-go="week"><span><strong style="color:var(--ink)">${esc(q.name)}</strong><span>Week off. Not scored.</span></span></button>`; const s = C.score(P(), D(), q.id, w); return `<button class="card" data-go="week">${ring(tone(q.id), s)}<span><strong style="color:var(--ink)">${esc(q.name)}</strong><span>of ${s.total} ticks</span><span>${toGreen(s)}</span></span></button>`; }).join('')}</div>` + alarmCard() +
       `<div class="sec"><h2>Today</h2><span>${all ? 'All done' : 'Tap to tick'}</span></div>${L.map(row).join('')}` +
       (cu.length ? `<div class="sec"><h2>Catch up</h2><span>Missed earlier this week</span></div>${cu.map(row).join('')}` : '') + C.checksDue(P(), D(), T).map(checkCard).join('');
   };
@@ -92,17 +92,19 @@
       if (k > lim) return due ? '<span class="x f"></span>' : '<span class="x">·</span>';
       return `<button class="${due ? '' : 'off'}" data-tick="${h.id}" data-k="${k}" aria-pressed="${on}" aria-label="${esc(h.name)}, ${DN[i]}">${ic('check')}</button>`;
     };
+    const off = C.isOff(P(), D(), q.id, w), sw = q.leave ? `<button class="go quiet" data-off="${C.checkKey(q.id, w)}" data-to="${off ? 0 : 1}">${off ? 'Score this week after all' : 'Mark as a week off'}</button>` : '';
+    if (off) return `<section class="card" style="--c:var(--${c})"><div class="row"><h2>${esc(q.long)}</h2>${chip('off')}</div><p class="mut" style="margin-top:8px">Not asked for and not scored this week.</p>${sw}</section>`;
     const notes = P().habits.some(h => h.quest === q.id && h.kind === 'note') ? [0, 1, 2, 3, 4, 5, 6].map(i => C.add(mon, i)).filter(k => D().notes[k] && (D().notes[k].text || D().notes[k].skills.length)) : [];
     const sk = notes.filter(k => D().notes[k].skills.length).length, aim = P().stages[s].skillAim, ck = C.check(D(), q.id, w), past = C.add(mon, q.checkDay) <= T, onToday = C.checksDue(P(), D(), T).some(x => x.q === q && x.w === w);
     return `<section class="card" style="--c:var(--${c})"><div class="row"><h2>${esc(q.long)}</h2>${chip(C.light(P(), D(), q.id, w, T))}</div><div class="row" style="justify-content:flex-start;margin-top:12px">${ring(c, r)}<div><strong>${r.n} of ${r.total} ticks</strong><p class="mut">${toGreen(r)}</p></div></div>
       <div class="bar"><i style="width:${Math.min(100, r.n / r.total * 100)}%"></i><u style="left:${r.green / r.total * 100}%"></u><em style="left:${r.green / r.total * 100}%">Green from ${r.green}</em></div>
       <table class="g"><thead><tr>${DN.map((d, i) => `<th scope="col" class="${C.add(mon, i) === T ? 'now' : ''}" aria-label="${d}">${d[0]}</th>`).join('')}</tr></thead>${C.habits(P(), s, q.id).map(h => `<tbody><tr><th class="h" colspan="7" scope="rowgroup">${esc(h.name)}${h.cap && h.cap < 7 ? ` (${h.cap} a week)` : ''}</th></tr><tr>${DN.map((_, i) => `<td>${cell(h, i)}</td>`).join('')}</tr></tbody>`).join('')}</table>
-      ${notes.length ? `<ul class="list">${notes.map(k => `<li><b>${DN[C.dow(k)]}</b><span>${esc(D().notes[k].text)}</span>${D().notes[k].skills.length ? `<span>Skill: ${esc(D().notes[k].skills.join(', '))}</span>` : ''}</li>`).join('')}</ul>` : ''}${notes.length && aim ? `<p class="mut">Skill practised on ${sk} of ${aim} days aimed for. Not scored.</p>` : ''}</section>` +
+      ${notes.length ? `<ul class="list">${notes.map(k => `<li><b>${DN[C.dow(k)]}</b><span>${esc(D().notes[k].text)}</span>${D().notes[k].skills.length ? `<span>Skill: ${esc(D().notes[k].skills.join(', '))}</span>` : ''}</li>`).join('')}</ul>` : ''}${notes.length && aim ? `<p class="mut">Skill practised on ${sk} of ${aim} days aimed for. Not scored.</p>` : ''}${sw}</section>` +
       (past && !onToday ? checkCard({ q, w }) : '');
   };
   const week = () => {
     const now = Math.max(0, Math.min(P().weeks - 1, C.weekOf(P(), T))), w = wk ?? now, mon = C.monday(P(), w);
-    return `<section class="card" style="margin-top:0"><div class="arr"><button data-wk="${w - 1}" aria-label="Previous week" ${w ? '' : 'disabled'}>${ic('left')}</button><div><h2>Week ${w + 1} of ${P().weeks}</h2><span class="mut">${span(mon, C.add(mon, 6))}</span></div><button data-wk="${w + 1}" aria-label="Next week" ${w < now ? '' : 'disabled'}>${ic('right')}</button></div><div class="weeks" aria-hidden="true">${Array.from({ length: P().weeks }, (_, i) => `<i class="${i === w ? 'n' : i <= now ? 'p' : ''}"></i>`).join('')}</div><div class="wl">${P().stages.map(s => `<span>${esc(s.name)}</span>`).join('')}</div></section>${P().quests.map(q => grid(q, w)).join('')}<p class="cap">Tap any past day to fill in a tick you missed. Dashed boxes are still to come${P().habits.some(h => h.anyDay) ? '; dotted ones are for a session you moved' : ''}.</p>`;
+    return `<section class="card" style="margin-top:0"><div class="arr"><button data-wk="${w - 1}" aria-label="Previous week" ${w ? '' : 'disabled'}>${ic('left')}</button><div><h2>Week ${w + 1} of ${P().weeks}</h2><span class="mut">${span(mon, C.add(mon, 6))}</span></div><button data-wk="${w + 1}" aria-label="Next week" ${w < P().weeks - 1 ? '' : 'disabled'}>${ic('right')}</button></div><div class="weeks" aria-hidden="true">${Array.from({ length: P().weeks }, (_, i) => `<i class="${i === w ? 'n' : i <= now ? 'p' : ''}"></i>`).join('')}</div><div class="wl">${P().stages.map(s => `<span>${esc(s.name)}</span>`).join('')}</div></section>${P().quests.map(q => grid(q, w)).join('')}<p class="cap">Tap any past day to fill in a tick you missed. Dashed boxes are still to come${P().habits.some(h => h.anyDay) ? '; dotted ones are for a session you moved' : ''}.</p>`;
   };
 
   const chart = () => {
@@ -116,7 +118,7 @@
   };
   const quarter = () => {
     const now = C.weekOf(P(), T), r = C.review(P(), D(), T), avg = a => (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1), sm = { G: 'check', A: 'warn', R: 'cross', P: 'cross' };
-    return `<section class="card" style="margin-top:0"><h2>12 weeks at a glance</h2>${P().quests.map(q => `<p class="f1">${esc(q.name)}</p><div class="q">${Array.from({ length: P().weeks }, (_, w) => { const l = w <= now ? C.light(P(), D(), q.id, w, T) : ''; return sm[l] && (C.over(P(), w, T) || l === 'G') ? `<i class="${LIGHT[l][0]}" role="img" aria-label="Week ${w + 1}: ${LIGHT[l][2]}">${ic(sm[l])}</i>` : `<i role="img" aria-label="Week ${w + 1}: ${w === now ? 'this week' : w < now ? 'finishing' : 'to come'}">${w + 1}</i>`; }).join('')}</div>`).join('')}<div class="key">${chip('G')}${chip('A')}${chip('R')}</div></section>
+    return `<section class="card" style="margin-top:0"><h2>12 weeks at a glance</h2>${P().quests.map(q => `<p class="f1">${esc(q.name)}</p><div class="q">${Array.from({ length: P().weeks }, (_, w) => { const l = w <= now || C.isOff(P(), D(), q.id, w) ? C.light(P(), D(), q.id, w, T) : ''; return l === 'off' ? `<i class="B" role="img" aria-label="Week ${w + 1}: week off">${ic('pause')}</i>` : sm[l] && (C.over(P(), w, T) || l === 'G') ? `<i class="${LIGHT[l][0]}" role="img" aria-label="Week ${w + 1}: ${LIGHT[l][2]}">${ic(sm[l])}</i>` : `<i role="img" aria-label="Week ${w + 1}: ${w === now ? 'this week' : w < now ? 'finishing' : 'to come'}">${w + 1}</i>`; }).join('')}</div>`).join('')}<div class="key">${chip('G')}${chip('A')}${chip('R')}</div></section>
       <section class="card"><h2>Weight</h2>${chart()}</section>
       <section class="card"><h2>${esc(P().review.name)}</h2><p class="mut" style="margin-top:8px">${esc(P().review.text)}</p>${r.hit.length && r.miss.length ? `<div class="two"><div><b>${avg(r.hit)}</b><span class="mut">a week, in the ${r.hit.length} that hit both targets</span></div><div><b>${avg(r.miss)}</b><span class="mut">a week, in the ${r.miss.length} that didn’t</span></div></div><p class="cap">A hint, not proof. A hard week at work could affect both.</p>` : `<p class="mut" style="margin-top:8px">Not enough weeks to compare yet: ${r.hit.length} hit both targets, ${r.miss.length} didn’t.</p>`}</section>`;
   };
@@ -132,7 +134,7 @@
     const s = C.stageOf(P(), Math.max(0, C.weekOf(P(), T))), n = Object.values(D().ticks).reduce((a, x) => a + Object.keys(x).length, 0);
     return `<section class="card" style="margin-top:0"><h2>Alarms in the Clock app</h2><ul class="list">${P().alarms.map(a => `<li><b>${a.times[s]}, ${esc(a.days)}</b><span>${esc(a.name)}. ${esc(a.note || '')}</span></li>`).join('')}</ul></section>
       <section class="card"><h2>Backup</h2><p class="mut" style="margin-top:8px">${D().lastBackup ? 'Last saved ' + dl(D().lastBackup) + '.' : 'No backup saved yet.'} ${n} tick${n === 1 ? '' : 's'} on this phone. Your data is only here, so a lost phone loses anything since your last backup.</p><button class="go" data-backup>Save a backup</button><button class="go quiet" data-pick>Restore a backup or load a new plan</button></section>
-      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere. Version 2.</p></div></section>`;
+      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere. Version 3.</p></div></section>`;
   };
   const welcome = () => `${hero('Main Quests', 'Load your plan to begin', '', .5)}<section class="card"><h2>Load your plan</h2><p class="mut" style="margin-top:8px">Pick your start file, or a backup if you’re moving phones. It stays on this phone.</p><button class="go" data-pick>Choose the file</button></section>`;
 
@@ -184,6 +186,7 @@
     else if (d.savenote) { const n = note(d.k); if (!n.text.trim()) { $('#txt').focus(); return say('One line is enough'); } (D().ticks[d.savenote] ||= {})[d.k] = 1; open = false; save(); say('Note saved'); }
     else if (d.tick) { toggle(d.tick, d.k); open = false; save(); if (navigator.vibrate) navigator.vibrate(12); }
     else if (d.side) { const s = D().side; if (s[d.side]) delete s[d.side]; else s[d.side] = { on: T, name: P().side.find(q => q.id === d.side)?.name || '' }; save(); if (navigator.vibrate) navigator.vibrate(12); }
+    else if (d.off) { D().off[d.off] = d.to === '1'; save(); say(d.to === '1' ? 'Marked as a week off' : 'This week is scored again'); }
     else if (d.seen) { D().seen[d.seen] = 1; save(); }
     else if (d.edit) keep(d.edit);
     else if (d.n) { const x = keep(box.dataset.form); x.count = x.count == null ? (+d.n > 0 ? 1 : 0) : Math.max(0, x.count + +d.n); }
