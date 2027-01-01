@@ -82,17 +82,22 @@ const Core = (() => {
     }
     return r;
   };
-  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, lastBackup: '' });
+  // Side quests: the plan lists them, the phone remembers which are done and when. They never touch a score.
+  const sideList = (plan, d) => {
+    const all = plan.side || [], done = Object.entries(d.side).map(([id, x]) => ({ id, name: (all.find(q => q.id === id) || x).name, on: x.on })).sort((a, b) => a.on < b.on ? 1 : -1);
+    return { open: all.filter(q => !d.side[q.id]), done };
+  };
+  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, side: {}, lastBackup: '' });
   // Reads a file he picks. A start file changes the plan and only fills gaps; a backup replaces everything.
   const read = (text, now) => {
     let f; try { f = JSON.parse(text); } catch { throw new Error('That file isn’t a Main Quests file.'); }
     const p = f && f.plan;
     if (!f || f.app !== 'main-quests' || !p || !/^\d{4}-\d\d-\d\d$/.test(p.start) || dow(p.start) !== 0 || !Array.isArray(p.habits) || !Array.isArray(p.quests) || !Array.isArray(p.stages)) throw new Error('That file isn’t a Main Quests file.');
     if (f.kind === 'backup') return { plan: p, data: { ...blank(), ...f.data } };
-    const d = now ? now.data : blank();
+    const d = { ...blank(), ...(now ? now.data : {}) };
     return { plan: p, data: { ...d, weights: { ...(f.weights || {}), ...d.weights } } };
   };
   const write = s => JSON.stringify({ app: 'main-quests', v: 1, kind: 'backup', plan: s.plan, data: s.data });
-  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, reach, over, light, list, catchUp, checksDue, review, blank, read, write };
+  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, reach, over, light, list, catchUp, checksDue, review, sideList, blank, read, write };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -6,6 +6,7 @@
     pen: '<path d="M4 20l1-4.500L16.500 4a2.100 2.100 0 0 1 3 3L8 18.500 4 20ZM14.500 6l3 3"/>', train: '<path d="M3 13h4l2.500-7 4.500 13 2.500-6H21"/>',
     bowl: '<path d="M3 11h18a9 9 0 0 1-6 8.500H9A9 9 0 0 1 3 11ZM8 7.500c0-2 1.500-2 1.500-4M13.500 7.500c0-2 1.500-2 1.500-4"/>', apple: '<path d="M12 8c-2-2-8-1.500-8 5 0 4.500 3 8 5.500 8 1 0 1.500-.5 2.500-.5s1.500.5 2.500.5c2.500 0 5.500-3.500 5.500-8 0-6.500-6-7-8-5ZM12 8c0-2.500 1-4.500 3.500-5"/>',
     check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', today: '<circle cx="12" cy="12" r="8.500"/><path d="M8.500 12.300l2.500 2.500 4.500-5"/>', week: '<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/>',
+    side: '<path d="M6 21V4M6 4.500c4-2 7 2 12 0v9c-5 2-8-2-12 0"/>',
     quarter: '<path d="M4 20V4M4 20h16M8 16v-4M12.500 16V8M17 16v-6"/>', more: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/>',
     warn: '<path d="M12 4l9 16H3L12 4ZM12 10v4M12 17v.1"/>', cross: '<circle cx="12" cy="12" r="9"/><path d="M12 7.500v5.500M12 16v.1"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>'
   };
@@ -19,7 +20,12 @@
   let S = null, saving = Promise.resolve(), canSave = true;
   const db = new Promise((ok, no) => { const r = indexedDB.open('main-quests', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const get = async () => { const d = await db; return new Promise((ok, no) => { const r = d.transaction('kv').objectStore('kv').get('state'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
-  const save = () => { const v = JSON.stringify(S); saving = saving.catch(() => {}).then(async () => { const d = await db; await new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, 'state'); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); }); if (!canSave) { canSave = true; draw(); } }).catch(() => { canSave = false; draw(); }); return saving; };
+  // Writes start at once, in the same moment as the tap, so closing the app straight away loses nothing.
+  let conn; db.then(d => conn = d).catch(() => {});
+  const save = () => saving = new Promise((ok, no) => {
+    const put = d => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(JSON.stringify(S), 'state'); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); if (t.commit) t.commit(); };
+    try { conn ? put(conn) : db.then(put).catch(no); } catch (e) { no(e); }
+  }).then(() => { if (!canSave) { canSave = true; draw(); } }, () => { canSave = false; draw(); });
 
   // ---- state of the screen ----
   let view = 'today', open = false, wk = null, forms = {}, T = C.today(), timer;
@@ -114,11 +120,19 @@
       <section class="card"><h2>Weight</h2>${chart()}</section>
       <section class="card"><h2>${esc(P().review.name)}</h2><p class="mut" style="margin-top:8px">${esc(P().review.text)}</p>${r.hit.length && r.miss.length ? `<div class="two"><div><b>${avg(r.hit)}</b><span class="mut">a week, in the ${r.hit.length} that hit both targets</span></div><div><b>${avg(r.miss)}</b><span class="mut">a week, in the ${r.miss.length} that didn’t</span></div></div><p class="cap">A hint, not proof. A hard week at work could affect both.</p>` : `<p class="mut" style="margin-top:8px">Not enough weeks to compare yet: ${r.hit.length} hit both targets, ${r.miss.length} didn’t.</p>`}</section>`;
   };
+  const side = () => {
+    const { open, done } = C.sideList(P(), D()), n = open.length + done.length;
+    if (!n) return `<section class="card" style="margin-top:0"><h2>Side quests</h2><p class="mut" style="margin-top:8px">None yet. Send your list to Claude in your project, then load the new plan file from More.</p></section>`;
+    const item = (id, name, sub, on) => `<button class="card hab ${on ? 'on' : ''}" style="--c:var(--glow)" data-side="${esc(id)}" aria-pressed="${on}"><span class="tile">${ic('side')}</span><span><strong>${esc(name)}</strong>${sub ? `<span>${esc(sub)}</span>` : ''}</span><span class="tick">${ic('check')}</span></button>`;
+    return `<section class="card" style="margin-top:0;--c:var(--glow)"><div class="row"><h2>Side quests</h2><span class="mut">${done.length} of ${n} done</span></div><div class="bar" style="margin-bottom:10px"><i style="width:${done.length / n * 100}%"></i></div><p class="mut">These don’t count towards your scores.</p></section>` +
+      (open.length ? `<div class="sec"><h2>To do</h2><span>Tap when done</span></div>${open.map(q => item(q.id, q.name, [q.area, q.note].filter(Boolean).join('. '), false)).join('')}` : '') +
+      (done.length ? `<div class="sec"><h2>Done</h2><span>Tap to undo</span></div>${done.map(q => item(q.id, q.name, dl(q.on), true)).join('')}` : '');
+  };
   const more = () => {
     const s = C.stageOf(P(), Math.max(0, C.weekOf(P(), T))), n = Object.values(D().ticks).reduce((a, x) => a + Object.keys(x).length, 0);
     return `<section class="card" style="margin-top:0"><h2>Alarms in the Clock app</h2><ul class="list">${P().alarms.map(a => `<li><b>${a.times[s]}, ${esc(a.days)}</b><span>${esc(a.name)}. ${esc(a.note || '')}</span></li>`).join('')}</ul></section>
       <section class="card"><h2>Backup</h2><p class="mut" style="margin-top:8px">${D().lastBackup ? 'Last saved ' + dl(D().lastBackup) + '.' : 'No backup saved yet.'} ${n} tick${n === 1 ? '' : 's'} on this phone. Your data is only here, so a lost phone loses anything since your last backup.</p><button class="go" data-backup>Save a backup</button><button class="go quiet" data-pick>Restore a backup or load a new plan</button></section>
-      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere.</p></div></section>`;
+      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere. Version 2.</p></div></section>`;
   };
   const welcome = () => `${hero('Main Quests', 'Load your plan to begin', '', .5)}<section class="card"><h2>Load your plan</h2><p class="mut" style="margin-top:8px">Pick your start file, or a backup if you’re moving phones. It stays on this phone.</p><button class="go" data-pick>Choose the file</button></section>`;
 
@@ -126,8 +140,8 @@
     const a = document.activeElement, at = a && a !== document.body ? [...a.attributes].filter(x => /^(data-|id$)/.test(x.name)).map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : '', sel = a && a.selectionStart;
     $('nav').hidden = !S;
     if (!S) { $('#m').innerHTML = welcome(); return; }
-    $('#nav').innerHTML = [['today', 'Today'], ['week', 'Week'], ['quarter', 'Quarter'], ['more', 'More']].map(([k, l]) => `<button data-go="${k}" ${k === view ? 'aria-current="page"' : ''}>${ic(k)}${l}</button>`).join('');
-    $('#m').innerHTML = { today, week, quarter, more }[view]() + '';
+    $('#nav').innerHTML = [['today', 'Today'], ['week', 'Week'], ['side', 'Side'], ['quarter', 'Quarter'], ['more', 'More']].map(([k, l]) => `<button data-go="${k}" ${k === view ? 'aria-current="page"' : ''}>${ic(k)}${l}</button>`).join('');
+    $('#m').innerHTML = { today, week, side, quarter, more }[view]() + '';
     const b = at && document.querySelector(at); if (b) { b.focus({ preventScroll: true }); if (sel != null && b.setSelectionRange) try { b.setSelectionRange(sel, sel); } catch {} }
   };
 
@@ -169,6 +183,7 @@
     else if (d.skill) { const s = note(d.k).skills, i = s.indexOf(d.skill); i < 0 ? s.push(d.skill) : s.splice(i, 1); save(); }
     else if (d.savenote) { const n = note(d.k); if (!n.text.trim()) { $('#txt').focus(); return say('One line is enough'); } (D().ticks[d.savenote] ||= {})[d.k] = 1; open = false; save(); say('Note saved'); }
     else if (d.tick) { toggle(d.tick, d.k); open = false; save(); if (navigator.vibrate) navigator.vibrate(12); }
+    else if (d.side) { const s = D().side; if (s[d.side]) delete s[d.side]; else s[d.side] = { on: T, name: P().side.find(q => q.id === d.side)?.name || '' }; save(); if (navigator.vibrate) navigator.vibrate(12); }
     else if (d.seen) { D().seen[d.seen] = 1; save(); }
     else if (d.edit) keep(d.edit);
     else if (d.n) { const x = keep(box.dataset.form); x.count = x.count == null ? (+d.n > 0 ? 1 : 0) : Math.max(0, x.count + +d.n); }
@@ -188,6 +203,11 @@
   const tickOver = () => { const n = C.today(); if (n !== T && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) { T = n; open = false; forms = {}; wk = null; if (S) draw(); } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tickOver(); }); setInterval(tickOver, 30000);
 
-  get().then(v => { S = v ? JSON.parse(v) : null; draw(); }).catch(() => { $('#m').innerHTML = '<section class="card"><h2>Can’t open your data</h2><p class="mut" style="margin-top:8px">Close the app and open it again. Nothing has been changed.</p></section>'; });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  get().then(v => { S = v ? JSON.parse(v) : null; if (S) S.data = { ...C.blank(), ...S.data }; draw(); }).catch(() => { $('#m').innerHTML = '<section class="card"><h2>Can’t open your data</h2><p class="mut" style="margin-top:8px">Close the app and open it again. Nothing has been changed.</p></section>'; });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // When an update arrives, show it at once, unless he's typing or answering a question.
+    const had = navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '') && !document.querySelector('dialog[open]')) saving.then(() => location.reload()); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 })();
