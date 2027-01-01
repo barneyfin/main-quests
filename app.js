@@ -7,6 +7,7 @@
     bowl: '<path d="M3 11h18a9 9 0 0 1-6 8.500H9A9 9 0 0 1 3 11ZM8 7.500c0-2 1.500-2 1.500-4M13.500 7.500c0-2 1.500-2 1.500-4"/>', apple: '<path d="M12 8c-2-2-8-1.500-8 5 0 4.500 3 8 5.500 8 1 0 1.500-.5 2.500-.5s1.500.5 2.500.5c2.500 0 5.500-3.500 5.500-8 0-6.500-6-7-8-5ZM12 8c0-2.500 1-4.500 3.500-5"/>',
     check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', today: '<circle cx="12" cy="12" r="8.500"/><path d="M8.500 12.300l2.500 2.500 4.500-5"/>', week: '<rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/>',
     side: '<path d="M6 21V4M6 4.500c4-2 7 2 12 0v9c-5 2-8-2-12 0"/>',
+    goals: '<path d="M2.500 19.500l6.500-12 4.300 7.500 2.200-3.500 6 8Z"/>', down: '<path d="M6 9l6 6 6-6"/>',
     quarter: '<path d="M4 20V4M4 20h16M8 16v-4M12.500 16V8M17 16v-6"/>', more: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/>',
     pause: '<path d="M9 6v12M15 6v12"/>', warn: '<path d="M12 4l9 16H3L12 4ZM12 10v4M12 17v.1"/>', cross: '<circle cx="12" cy="12" r="9"/><path d="M12 7.500v5.500M12 16v.1"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>'
   };
@@ -28,7 +29,7 @@
   }).then(() => { if (!canSave) { canSave = true; draw(); } }, () => { canSave = false; draw(); });
 
   // ---- state of the screen ----
-  let view = 'today', open = false, wk = null, forms = {}, T = C.today(), timer;
+  let view = 'today', open = false, goal = '', wk = null, forms = {}, T = C.today(), timer;
   const P = () => S.plan, D = () => S.data;
   const say = t => { $('#say').innerHTML = `<span>${esc(t)}</span>`; clearTimeout(timer); timer = setTimeout(() => $('#say').innerHTML = '', 3000); };
   const ask = (q, yes) => new Promise(ok => { const d = $('#ask'); d.querySelector('p').textContent = q; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.onclose = () => ok(d.returnValue === 'yes'); d.showModal(); });
@@ -130,11 +131,23 @@
       (open.length ? `<div class="sec"><h2>To do</h2><span>Tap when done</span></div>${open.map(q => item(q.id, q.name, [q.area, q.note].filter(Boolean).join('. '), false)).join('')}` : '') +
       (done.length ? `<div class="sec"><h2>Done</h2><span>Tap to undo</span></div>${done.map(q => item(q.id, q.name, dl(q.on), true)).join('')}` : '');
   };
+  const STATUS = [['active', 'Active'], ['parked', 'Parked'], ['done', 'Completed']];
+  const goals = () => {
+    const l = C.goalList(P(), D()), n = l.active.length + l.parked.length + l.done.length, ns = (P().side || []).length;
+    if (!n) return `<section class="card" style="margin-top:0"><h2>Goals</h2><p class="mut" style="margin-top:8px">None yet. Load the newest plan file from More to add them.</p></section>`;
+    const item = g => { const on = goal === g.id, c = g.status === 'done' ? 'ok' : g.status === 'active' ? 'glow' : 'ink2';
+      return `<button class="card hab goal" style="--c:var(--${c})" data-goal="${esc(g.id)}" aria-expanded="${on}"><span class="tile">${ic(g.status === 'done' ? 'check' : g.status === 'parked' ? 'pause' : 'goals')}</span><span><strong>${esc(g.name)}</strong><span>${esc(g.area)}${g.status === 'done' && g.on ? '. Completed ' + dm(g.on) : ''}${g.note ? '. Has a reflection' : ''}</span>${g.due && g.status !== 'done' ? `<span class="due">${esc(g.due)}</span>` : ''}</span>${ic('down')}</button>` +
+        (on ? `<div class="card note">${[['Measure', g.measure], ['Now', g.now], ['Next step, from April', g.next]].filter(x => x[1]).map(x => `<p class="f1" style="margin-top:0">${x[0]}</p><p style="margin-bottom:12px">${esc(x[1])}</p>`).join('')}<p class="f1" id="gs" style="margin-top:0">Status</p><div class="chips" role="group" aria-labelledby="gs">${STATUS.map(([k, t]) => `<button data-status="${k}" aria-pressed="${g.status === k}">${t}</button>`).join('')}</div>
+        <label for="gn">Reflection</label><textarea id="gn" rows="3" data-gnote="${esc(g.id)}" placeholder="What’s working, what isn’t: keep, change or drop?">${esc(g.note)}</textarea><p class="f1" style="margin-top:8px">Saves as you type. No patient details or staff names.</p></div>` : ''); };
+    const sec = (t, s, a, none) => `<div class="sec"><h2>${t}</h2><span>${s}</span></div>${a.map(item).join('') || `<p class="cap" style="margin-top:8px">${none}</p>`}`;
+    return `<section class="card" style="margin-top:0"><h2>All goals</h2><div class="two three">${[[l.active, 'active'], [l.parked, 'parked'], [l.done, 'completed']].map(([a, t]) => `<div><b>${a.length}</b><span class="mut">${t}</span></div>`).join('')}</div><p class="mut" style="margin-top:12px">Tap a goal to reflect on it or change its status. That doesn’t add or remove any daily habits.</p>${ns ? `<button class="link" data-go="side">See your ${ns} side quests</button>` : ''}</section>` +
+      sec('Active', 'This quarter', l.active, 'Nothing active.') + sec('Parked', esc(P().parkedNote || ''), l.parked, 'Nothing parked.') + sec('Completed', '', l.done, 'Goals you complete will show here.');
+  };
   const more = () => {
     const s = C.stageOf(P(), Math.max(0, C.weekOf(P(), T))), n = Object.values(D().ticks).reduce((a, x) => a + Object.keys(x).length, 0);
     return `<section class="card" style="margin-top:0"><h2>Alarms in the Clock app</h2><ul class="list">${P().alarms.map(a => `<li><b>${a.times[s]}, ${esc(a.days)}</b><span>${esc(a.name)}. ${esc(a.note || '')}</span></li>`).join('')}</ul></section>
       <section class="card"><h2>Backup</h2><p class="mut" style="margin-top:8px">${D().lastBackup ? 'Last saved ' + dl(D().lastBackup) + '.' : 'No backup saved yet.'} ${n} tick${n === 1 ? '' : 's'} on this phone. Your data is only here, so a lost phone loses anything since your last backup.</p><button class="go" data-backup>Save a backup</button><button class="go quiet" data-pick>Restore a backup or load a new plan</button></section>
-      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere. Version 3.</p></div></section>`;
+      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere. Version 4.</p></div></section>`;
   };
   const welcome = () => `${hero('Main Quests', 'Load your plan to begin', '', .5)}<section class="card"><h2>Load your plan</h2><p class="mut" style="margin-top:8px">Pick your start file, or a backup if you’re moving phones. It stays on this phone.</p><button class="go" data-pick>Choose the file</button></section>`;
 
@@ -142,13 +155,14 @@
     const a = document.activeElement, at = a && a !== document.body ? [...a.attributes].filter(x => /^(data-|id$)/.test(x.name)).map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : '', sel = a && a.selectionStart;
     $('nav').hidden = !S;
     if (!S) { $('#m').innerHTML = welcome(); return; }
-    $('#nav').innerHTML = [['today', 'Today'], ['week', 'Week'], ['side', 'Side'], ['quarter', 'Quarter'], ['more', 'More']].map(([k, l]) => `<button data-go="${k}" ${k === view ? 'aria-current="page"' : ''}>${ic(k)}${l}</button>`).join('');
-    $('#m').innerHTML = { today, week, side, quarter, more }[view]() + '';
+    $('#nav').innerHTML = [['today', 'Today'], ['week', 'Week'], ['side', 'Side'], ['goals', 'Goals'], ['quarter', 'Quarter'], ['more', 'More']].map(([k, l]) => `<button data-go="${k}" ${k === view ? 'aria-current="page"' : ''}>${ic(k)}${l}</button>`).join('');
+    $('#m').innerHTML = { today, week, side, goals, quarter, more }[view]() + '';
     const b = at && document.querySelector(at); if (b) { b.focus({ preventScroll: true }); if (sel != null && b.setSelectionRange) try { b.setSelectionRange(sel, sel); } catch {} }
   };
 
   // ---- actions ----
   const note = k => D().notes[k] ||= { text: '', skills: [] };
+  const goalData = id => { const g = (P().goals || []).find(x => x.id === id) || D().goals[id] || {}; return Object.assign(D().goals[id] ||= {}, { name: g.name, area: g.area }); };
   const toggle = (id, k) => { const t = D().ticks[id] ||= {}; if (t[k]) delete t[k]; else t[k] = 1; };
   const keep = id => { // what he's entering in a check-in, held while the screen redraws
     const c = D().checks[id] || {}, x = forms[id] ||= { plan: c.plan || '', count: c.count ?? null };
@@ -170,7 +184,7 @@
       S = n; forms = {}; wk = null; view = 'today'; await save(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); draw(); scrollTo(0, 0); say(whole ? 'Backup restored' : 'Plan loaded');
     } catch (e) { say(e.message); }
   };
-  document.addEventListener('input', e => { if (e.target.dataset.note) { note(e.target.dataset.note).text = e.target.value; save(); } });
+  document.addEventListener('input', e => { if (e.target.dataset.note) { note(e.target.dataset.note).text = e.target.value; save(); } else if (e.target.dataset.gnote) { goalData(e.target.dataset.gnote).note = e.target.value; save(); } });
   $('#file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) load(f); });
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -179,13 +193,15 @@
     if ('backup' in d) return backup();
     const box = b.closest('[data-form]');
     document.querySelectorAll('[data-form]').forEach(el => { if ([...el.querySelectorAll('[data-f]')].some(x => x.value !== x.defaultValue)) keep(el.dataset.form); });
-    if (d.go) { view = d.go; wk = null; open = false; forms = {}; scrollTo(0, 0); }
+    if (d.go) { view = d.go; wk = null; open = false; goal = ''; forms = {}; scrollTo(0, 0); }
     else if (d.wk) { wk = +d.wk; forms = {}; }
     else if (d.open) open = !open;
     else if (d.skill) { const s = note(d.k).skills, i = s.indexOf(d.skill); i < 0 ? s.push(d.skill) : s.splice(i, 1); save(); }
     else if (d.savenote) { const n = note(d.k); if (!n.text.trim()) { $('#txt').focus(); return say('One line is enough'); } (D().ticks[d.savenote] ||= {})[d.k] = 1; open = false; save(); say('Note saved'); }
     else if (d.tick) { toggle(d.tick, d.k); open = false; save(); if (navigator.vibrate) navigator.vibrate(12); }
     else if (d.side) { const s = D().side; if (s[d.side]) delete s[d.side]; else s[d.side] = { on: T, name: P().side.find(q => q.id === d.side)?.name || '' }; save(); if (navigator.vibrate) navigator.vibrate(12); }
+    else if (d.goal) goal = goal === d.goal ? '' : d.goal;
+    else if (d.status) { Object.assign(goalData(goal), { status: d.status, on: T }); save(); say({ active: 'Now active', parked: 'Parked', done: 'Completed' }[d.status]); }
     else if (d.off) { D().off[d.off] = d.to === '1'; save(); say(d.to === '1' ? 'Marked as a week off' : 'This week is scored again'); }
     else if (d.seen) { D().seen[d.seen] = 1; save(); }
     else if (d.edit) keep(d.edit);

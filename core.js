@@ -90,7 +90,14 @@ const Core = (() => {
     const all = plan.side || [], done = Object.entries(d.side).map(([id, x]) => ({ id, name: (all.find(q => q.id === id) || x).name, on: x.on })).sort((a, b) => a.on < b.on ? 1 : -1);
     return { open: all.filter(q => !d.side[q.id]), done };
   };
-  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, side: {}, off: {}, lastBackup: '' });
+  // Goals: the plan gives each a starting status; a change made in the app wins. They never touch a score.
+  const goalList = (plan, d) => {
+    const all = plan.goals || [], x = d.goals, full = g => ({ ...g, status: x[g.id]?.status || g.status, on: x[g.id]?.on || '', note: x[g.id]?.note || '' });
+    const kept = Object.entries(x).filter(([id, v]) => !all.some(g => g.id === id) && (v.note || v.status)).map(([id, v]) => ({ id, name: v.name, area: v.area, status: 'parked' })); // no longer in the plan, but he wrote on it
+    const l = [...all, ...kept].map(full), by = s => l.filter(g => g.status === s);
+    return { active: by('active'), parked: by('parked'), done: by('done').sort((a, b) => a.on < b.on ? 1 : -1) };
+  };
+  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, side: {}, off: {}, goals: {}, lastBackup: '' });
   // Reads a file he picks. A start file changes the plan and only fills gaps; a backup replaces everything.
   const read = (text, now) => {
     let f; try { f = JSON.parse(text); } catch { throw new Error('That file isn’t a Main Quests file.'); }
@@ -101,6 +108,6 @@ const Core = (() => {
     return { plan: p, data: { ...d, weights: { ...(f.weights || {}), ...d.weights } } };
   };
   const write = s => JSON.stringify({ app: 'main-quests', v: 1, kind: 'backup', plan: s.plan, data: s.data });
-  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, isOff, reach, over, light, list, catchUp, checksDue, review, sideList, blank, read, write };
+  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, isOff, reach, over, light, list, catchUp, checksDue, review, sideList, goalList, blank, read, write };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
