@@ -29,7 +29,7 @@
   }).then(() => { if (!canSave) { canSave = true; draw(); } }, () => { canSave = false; draw(); });
 
   // ---- state of the screen ----
-  let view = 'today', open = false, goal = '', wk = null, forms = {}, T = C.today(), timer;
+  let view = 'today', open = false, goal = '', wq = null, wi = null, scored = -1e3, wk = null, forms = {}, T = C.today(), timer;
   const P = () => S.plan, D = () => S.data;
   const say = t => { $('#say').innerHTML = `<span>${esc(t)}</span>`; clearTimeout(timer); timer = setTimeout(() => $('#say').innerHTML = '', 3000); };
   const ask = (q, yes) => new Promise(ok => { const d = $('#ask'); d.querySelector('p').textContent = q; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.onclose = () => ok(d.returnValue === 'yes'); d.showModal(); });
@@ -75,14 +75,14 @@
   const hero = (h1, d, big, p) => `<section class="hero">${Art.scene(p)}<div><h1>${h1}</h1><p class="d">${d}</p></div><p class="big">${big}</p></section>`;
   const today = () => {
     const w = C.weekOf(P(), T), L = C.list(P(), D(), T);
-    if (w < 0) { const n = C.diff(T, P().start); return hero(dl(T), `Starts ${dl(P().start)}`, `${n}<small>day${n === 1 ? '' : 's'} to go</small>`, 0) + `<section class="card"><h2>Before you start</h2><p class="mut" style="margin-top:8px">Set your alarms from the More tab. Ticking opens on ${dl(P().start)}.</p><button class="go" data-go="more">See the alarms</button></section>`; }
+    if (w < 0) { const n = C.diff(T, P().start); return hero(dl(T), `Starts ${dl(P().start)}`, `${n}<small>day${n === 1 ? '' : 's'} to go</small>`, 0) + `<section class="card"><h2>Before you start</h2><p class="mut" style="margin-top:8px">Set your alarms from the More tab. Ticking opens on ${dl(P().start)}.</p><button class="go" data-go="more">See the alarms</button></section>` + wheelCard(); }
     const n = L.filter(x => C.has(D(), x.h.id, x.k)).length, cu = C.catchUp(P(), D(), T);
-    if (w >= P().weeks) return hero(dl(T), 'The 12 weeks are done', 'Review<small>time</small>', 1) + (L.length ? `<div class="sec"><h2>One last tick</h2></div>${L.map(row).join('')}` : '') + C.checksDue(P(), D(), T).map(checkCard).join('') + `<button class="go" data-go="quarter">See the quarter</button>`;
+    if (w >= P().weeks) return hero(dl(T), 'The 12 weeks are done', 'Review<small>time</small>', 1) + (L.length ? `<div class="sec"><h2>One last tick</h2></div>${L.map(row).join('')}` : '') + C.checksDue(P(), D(), T).map(checkCard).join('') + wheelCard() + `<button class="go" data-go="quarter">See your review</button>`;
     const all = L.length && n === L.length;
     return hero(dl(T), `Week ${w + 1} of ${P().weeks}`, L.length ? `${n}<small>of ${L.length} done</small>` : '<small>Nothing to tick today</small>', L.length ? n / L.length : 1) + broken() +
       `<div class="rings">${P().quests.map(q => { if (C.isOff(P(), D(), q.id, w)) return `<button class="card" data-go="week"><span><strong style="color:var(--ink)">${esc(q.name)}</strong><span>Week off. Not scored.</span></span></button>`; const s = C.score(P(), D(), q.id, w); return `<button class="card" data-go="week">${ring(tone(q.id), s)}<span><strong style="color:var(--ink)">${esc(q.name)}</strong><span>of ${s.total} ticks</span><span>${toGreen(s)}</span></span></button>`; }).join('')}</div>` + alarmCard() +
       `<div class="sec"><h2>Today</h2><span>${all ? 'All done' : 'Tap to tick'}</span></div>${L.map(row).join('')}` +
-      (cu.length ? `<div class="sec"><h2>Catch up</h2><span>Missed earlier this week</span></div>${cu.map(row).join('')}` : '') + C.checksDue(P(), D(), T).map(checkCard).join('');
+      (cu.length ? `<div class="sec"><h2>Catch up</h2><span>Missed earlier this week</span></div>${cu.map(row).join('')}` : '') + C.checksDue(P(), D(), T).map(checkCard).join('') + wheelCard();
   };
 
   const grid = (q, w) => {
@@ -117,9 +117,42 @@
     const e = pts.at(-1);
     return `<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight from ${v[0]} kg on ${dm(a)} to ${e[1]} kg on ${dm(e[0])}">${g.map(z => `<path d="M${l} ${y(z)}H${W - r}" stroke="var(--line)"/><text x="${l - 6}" y="${y(z) + 4}" text-anchor="end">${z}</text>`).join('')}<path d="${path}" fill="none" stroke="var(--life)" stroke-width="2" stroke-linejoin="round"/>${pts.map(([k, z]) => `<circle cx="${x(k)}" cy="${y(z)}" r="2.500" fill="var(--life)"/>`).join('')}<circle cx="${x(e[0])}" cy="${y(e[1])}" r="5" fill="var(--life)" stroke="var(--card)" stroke-width="2"/><text x="${l}" y="${H - 6}">${dm(a)}</text><text x="${W - r}" y="${H - 6}" text-anchor="end">${dm(e[0])}</text></svg><p class="mut">Latest: ${esc(e[1])} kg on ${dm(e[0])}. A gap in the line means over two weeks without a reading.</p>`;
   };
+  // ---- Wheel of Life ----
+  const wheelSvg = (s, was) => {
+    const A = C.wheelAreas(P()), n = A.length, R = 104, xy = (i, r) => { const a = (i / n * 360 - 90) * Math.PI / 180; return [180 + r * Math.cos(a), 150 + r * Math.sin(a)].map(v => v.toFixed(1)); };
+    const seg = (i, r, at) => `<path d="M180 150L${xy(i, r)}A${r} ${r} 0 0 1 ${xy(i + 1, r)}Z" ${at}/>`;
+    return `<svg class="ch" viewBox="0 0 360 300" role="img" aria-label="Wheel of Life. ${A.map(a => `${esc(a.name)} ${s[a.id] || 'not scored'}`).join(', ')}">${A.map((_, i) => seg(i, R, 'fill="var(--raised)" stroke="var(--line)"')).join('')}${A.map((a, i) => s[a.id] ? seg(i, s[a.id] / 10 * R, `fill="var(--${a.group.c})" stroke="var(--card)" stroke-width="2"`) : '').join('')}<circle cx="180" cy="150" r="${R / 2}" fill="none" stroke="var(--edge)" stroke-dasharray="2 5"/>${was ? A.map((a, i) => { const r = was[a.id] / 10 * R; return was[a.id] ? `<path d="M${xy(i, r)}A${r} ${r} 0 0 1 ${xy(i + 1, r)}" fill="none" stroke="#fff" stroke-width="2.500" stroke-dasharray="5 3"/>` : ''; }).join('') : ''}${A.map((a, i) => { const [x, y] = xy(i + .5, R + 12), e = +x > 190 ? 'start' : +x < 170 ? 'end' : 'middle'; return `<text x="${x}" y="${+y + 4}" text-anchor="${e}" class="wt">${esc(a.name)}</text>`; }).join('')}</svg>`;
+  };
+  const wheelCard = () => { // the nudge on Today
+    const due = C.wheelDue(P(), D(), T); if (!due || (due === 'start' && D().seen['wheel-start'])) return '';
+    return `<section class="card"><h2>${due === 'start' ? 'Score your starting wheel' : 'Monthly Wheel of Life'}</h2><p class="mut" style="margin-top:8px">Nine quick scores${due === 'start' ? ' to compare each month against' : ', then one thing to change'}. About two minutes.</p><button class="go" data-wheel>${D().draft ? 'Carry on' : 'Start'}</button>${due === 'start' ? '<button class="link" data-seen="wheel-start">Not now</button>' : ''}</section>`;
+  };
+  const scoring = () => {
+    const W = P().wheel, A = C.wheelAreas(P()), s = D().draft.s, a = A[wq], left = A.filter(x => !s[x.id]).length;
+    if (a) return `<section class="card" style="margin-top:0;--c:var(--${a.group.c})"><div class="row"><span class="mut">${esc(a.group.name)}</span><span class="mut">${wq + 1} of ${A.length}</span></div><h2 class="wa">${esc(a.name)}</h2><p class="mut">${esc(a.hint)}</p><p style="margin-top:12px">${esc(W.question)}</p><div class="ten" role="group" aria-label="Score for ${esc(a.name)}">${Array.from({ length: 10 }, (_, i) => `<button data-score="${i + 1}" aria-pressed="${s[a.id] === i + 1}">${i + 1}</button>`).join('')}</div><div class="row"><button class="link" data-wq="${wq - 1}" ${wq ? '' : 'hidden'}>Back</button><button class="link" data-wstop>Finish later</button></div>${wheelSvg(s)}</section>`;
+    return `<section class="card" style="margin-top:0"><h2>Check your wheel</h2>${wheelSvg(s)}<p class="mut">Tap a score to change it.</p>${W.groups.map(g => `<p class="f1">${esc(g.name)}</p><div class="chips" style="margin-bottom:0">${g.areas.map(x => `<button data-wq="${A.findIndex(y => y.id === x.id)}">${esc(x.name)} <b>${s[x.id] || '?'}</b></button>`).join('')}</div>`).join('')}<label class="f1" for="wn">One thing to change before the next wheel</label><textarea id="wn" rows="2" data-wnote placeholder="Small enough to fit around the main quests">${esc(D().draft.note)}</textarea><button class="go" data-wsave ${left ? 'disabled' : ''}>${left ? `${left} still to score` : 'Save this wheel'}</button><button class="link" data-wstop>Finish later</button></section>`;
+  };
+  const wheel = () => {
+    const W = P().wheel, k = C.wheelDays(D()); if (!W) return '';
+    const go = (t, q) => `<button class="go ${q ? 'quiet' : ''}" data-wheel>${t}</button>`;
+    if (!k.length) return `<section class="card" style="margin-top:0"><h2>Wheel of Life</h2><p class="mut" style="margin-top:8px">Score nine parts of your life out of 10 once a month and watch how they move. Your first wheel is the starting point.</p>${go(D().draft ? 'Carry on scoring' : 'Score your starting wheel')}</section>`;
+    const A = C.wheelAreas(P()), i = Math.min(wi ?? k.length - 1, k.length - 1), e = D().wheel[k[i]], p = i ? D().wheel[k[i - 1]].s : null, cols = k.slice(Math.max(0, i - 3), i + 1), sm = d => `${+d.slice(8)} ${MN[+d.slice(5, 7) - 1].slice(0, 3)}`, next = W.due.find(d => d > T);
+    const diffs = p ? A.map(a => [a.name, e.s[a.id] - p[a.id]]).filter(x => x[1]) : [], low = Math.min(...A.map(a => e.s[a.id] || 10));
+    const word = x => `${x[0]} ${x[1] > 0 ? 'up' : 'down'} ${Math.abs(x[1])}`;
+    return `<section class="card" style="margin-top:0"><div class="arr"><button data-wi="${i - 1}" aria-label="Earlier wheel" ${i ? '' : 'disabled'}>${ic('left')}</button><div><h2>Wheel of Life</h2><span class="mut">${dm(k[i])} ${k[i].slice(0, 4)}</span></div><button data-wi="${i + 1}" aria-label="Later wheel" ${i < k.length - 1 ? '' : 'disabled'}>${ic('right')}</button></div>
+      ${wheelSvg(e.s, p)}${p ? `<p class="mut">The dashed white line is ${dm(k[i - 1])}. ${diffs.length ? esc(diffs.map(word).join(', ')) + '.' : 'No change.'}</p>` : ''}<p class="mut">Lowest: ${esc(A.filter(a => e.s[a.id] === low).map(a => a.name).join(', '))} (${low}).</p>
+      <table class="wh"><thead><tr><th scope="col"><span class="vh">Area</span></th>${cols.map(d => `<th scope="col">${sm(d)}</th>`).join('')}</tr></thead>${W.groups.map(g => `<tbody style="--c:var(--${g.c})"><tr class="gr"><th scope="row">${esc(g.name)}</th>${cols.map(d => `<td>${C.wheelAvg(g.areas, D().wheel[d].s)}</td>`).join('')}</tr>${g.areas.map(a => `<tr><th scope="row">${esc(a.name)}</th>${cols.map(d => `<td>${D().wheel[d].s[a.id] || '–'}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>
+      ${e.note ? `<p class="f1">One thing to change</p><p>${esc(e.note)}</p>` : ''}${k.length > 1 ? trend(k) : ''}
+      ${D().draft ? go('Carry on scoring') : go(D().wheel[T] ? 'Change today’s scores' : 'Score a new wheel', !C.wheelDue(P(), D(), T))}${next ? `<p class="cap">Next one due ${dl(next)}.</p>` : ''}</section>`;
+  };
+  const trend = k => {
+    const n = C.diff(k[0], k.at(-1)) || 1, x = d => 24 + C.diff(k[0], d) / n * 312, y = v => 12 + (10 - v) / 9 * 108, G = P().wheel.groups;
+    return `<p class="f1">Average for each part</p><svg class="ch" viewBox="0 0 360 142" role="img" aria-label="${G.map(g => `${esc(g.name)} from ${C.wheelAvg(g.areas, D().wheel[k[0]].s)} to ${C.wheelAvg(g.areas, D().wheel[k.at(-1)].s)}`).join(', ')}">${[1, 5, 10].map(v => `<path d="M24 ${y(v)}H336" stroke="var(--line)"/><text x="16" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}${G.map(g => { const q = k.map(d => [x(d), C.wheelAvg(g.areas, D().wheel[d].s)]).filter(z => z[1]).map(z => [z[0].toFixed(1), y(z[1]).toFixed(1)]); return `<path d="M${q.map(z => z.join(' ')).join('L')}" fill="none" stroke="var(--${g.c})" stroke-width="2.500"/>${q.map(z => `<circle cx="${z[0]}" cy="${z[1]}" r="3.500" fill="var(--${g.c})"/>`).join('')}`; }).join('')}<text x="24" y="138">${dm(k[0])}</text><text x="336" y="138" text-anchor="end">${dm(k.at(-1))}</text></svg><div class="lg">${G.map(g => `<span style="--c:var(--${g.c})">${esc(g.name)}</span>`).join('')}</div>`;
+  };
   const quarter = () => {
+    if (wq !== null && D().draft) return scoring();
     const now = C.weekOf(P(), T), r = C.review(P(), D(), T), avg = a => (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1), sm = { G: 'check', A: 'warn', R: 'cross', P: 'cross' };
-    return `<section class="card" style="margin-top:0"><h2>12 weeks at a glance</h2>${P().quests.map(q => `<p class="f1">${esc(q.name)}</p><div class="q">${Array.from({ length: P().weeks }, (_, w) => { const l = w <= now || C.isOff(P(), D(), q.id, w) ? C.light(P(), D(), q.id, w, T) : ''; return l === 'off' ? `<i class="B" role="img" aria-label="Week ${w + 1}: week off">${ic('pause')}</i>` : sm[l] && (C.over(P(), w, T) || l === 'G') ? `<i class="${LIGHT[l][0]}" role="img" aria-label="Week ${w + 1}: ${LIGHT[l][2]}">${ic(sm[l])}</i>` : `<i role="img" aria-label="Week ${w + 1}: ${w === now ? 'this week' : w < now ? 'finishing' : 'to come'}">${w + 1}</i>`; }).join('')}</div>`).join('')}<div class="key">${chip('G')}${chip('A')}${chip('R')}</div></section>
+    return `${wheel()}<section class="card" ${P().wheel ? '' : 'style="margin-top:0"'}><h2>12 weeks at a glance</h2>${P().quests.map(q => `<p class="f1">${esc(q.name)}</p><div class="q">${Array.from({ length: P().weeks }, (_, w) => { const l = w <= now || C.isOff(P(), D(), q.id, w) ? C.light(P(), D(), q.id, w, T) : ''; return l === 'off' ? `<i class="B" role="img" aria-label="Week ${w + 1}: week off">${ic('pause')}</i>` : sm[l] && (C.over(P(), w, T) || l === 'G') ? `<i class="${LIGHT[l][0]}" role="img" aria-label="Week ${w + 1}: ${LIGHT[l][2]}">${ic(sm[l])}</i>` : `<i role="img" aria-label="Week ${w + 1}: ${w === now ? 'this week' : w < now ? 'finishing' : 'to come'}">${w + 1}</i>`; }).join('')}</div>`).join('')}<div class="key">${chip('G')}${chip('A')}${chip('R')}</div></section>
       <section class="card"><h2>Weight</h2>${chart()}</section>
       <section class="card"><h2>${esc(P().review.name)}</h2><p class="mut" style="margin-top:8px">${esc(P().review.text)}</p>${r.hit.length && r.miss.length ? `<div class="two"><div><b>${avg(r.hit)}</b><span class="mut">a week, in the ${r.hit.length} that hit both targets</span></div><div><b>${avg(r.miss)}</b><span class="mut">a week, in the ${r.miss.length} that didn’t</span></div></div><p class="cap">A hint, not proof. A hard week at work could affect both.</p>` : `<p class="mut" style="margin-top:8px">Not enough weeks to compare yet: ${r.hit.length} hit both targets, ${r.miss.length} didn’t.</p>`}</section>`;
   };
@@ -147,7 +180,7 @@
     const s = C.stageOf(P(), Math.max(0, C.weekOf(P(), T))), n = Object.values(D().ticks).reduce((a, x) => a + Object.keys(x).length, 0);
     return `<section class="card" style="margin-top:0"><h2>Alarms in the Clock app</h2><ul class="list">${P().alarms.map(a => `<li><b>${a.times[s]}, ${esc(a.days)}</b><span>${esc(a.name)}. ${esc(a.note || '')}</span></li>`).join('')}</ul></section>
       <section class="card"><h2>Backup</h2><p class="mut" style="margin-top:8px">${D().lastBackup ? 'Last saved ' + dl(D().lastBackup) + '.' : 'No backup saved yet.'} ${n} tick${n === 1 ? '' : 's'} on this phone. Your data is only here, so a lost phone loses anything since your last backup.</p><button class="go" data-backup>Save a backup</button><button class="go quiet" data-pick>Restore a backup or load a new plan</button></section>
-      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere. Version 4.</p></div></section>`;
+      <section class="card icon"><img src="icon-192.png" alt=""><div><h2>Main Quests</h2><p class="mut">Works with no signal. Nothing you enter is sent anywhere. Version 5.</p></div></section>`;
   };
   const welcome = () => `${hero('Main Quests', 'Load your plan to begin', '', .5)}<section class="card"><h2>Load your plan</h2><p class="mut" style="margin-top:8px">Pick your start file, or a backup if you’re moving phones. It stays on this phone.</p><button class="go" data-pick>Choose the file</button></section>`;
 
@@ -155,7 +188,7 @@
     const a = document.activeElement, at = a && a !== document.body ? [...a.attributes].filter(x => /^(data-|id$)/.test(x.name)).map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : '', sel = a && a.selectionStart;
     $('nav').hidden = !S;
     if (!S) { $('#m').innerHTML = welcome(); return; }
-    $('#nav').innerHTML = [['today', 'Today'], ['week', 'Week'], ['side', 'Side'], ['goals', 'Goals'], ['quarter', 'Quarter'], ['more', 'More']].map(([k, l]) => `<button data-go="${k}" ${k === view ? 'aria-current="page"' : ''}>${ic(k)}${l}</button>`).join('');
+    $('#nav').innerHTML = [['today', 'Today'], ['week', 'Week'], ['side', 'Side'], ['goals', 'Goals'], ['quarter', 'Review'], ['more', 'More']].map(([k, l]) => `<button data-go="${k}" ${k === view ? 'aria-current="page"' : ''}>${ic(k)}${l}</button>`).join('');
     $('#m').innerHTML = { today, week, side, goals, quarter, more }[view]() + '';
     const b = at && document.querySelector(at); if (b) { b.focus({ preventScroll: true }); if (sel != null && b.setSelectionRange) try { b.setSelectionRange(sel, sel); } catch {} }
   };
@@ -181,10 +214,10 @@
     try {
       const text = await file.text(), n = C.read(text, S), whole = JSON.parse(text).kind === 'backup';
       if (S && !await ask(whole ? 'Replace everything on this phone with this backup?' : 'Load this plan? Your ticks and notes stay.', whole ? 'Replace' : 'Load')) return;
-      S = n; forms = {}; wk = null; view = 'today'; await save(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); draw(); scrollTo(0, 0); say(whole ? 'Backup restored' : 'Plan loaded');
+      S = n; forms = {}; wk = wq = wi = null; view = 'today'; await save(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); draw(); scrollTo(0, 0); say(whole ? 'Backup restored' : 'Plan loaded');
     } catch (e) { say(e.message); }
   };
-  document.addEventListener('input', e => { if (e.target.dataset.note) { note(e.target.dataset.note).text = e.target.value; save(); } else if (e.target.dataset.gnote) { goalData(e.target.dataset.gnote).note = e.target.value; save(); } });
+  document.addEventListener('input', e => { if (e.target.dataset.note) { note(e.target.dataset.note).text = e.target.value; save(); } else if (e.target.dataset.gnote) { goalData(e.target.dataset.gnote).note = e.target.value; save(); } else if ('wnote' in e.target.dataset) { D().draft.note = e.target.value; save(); } });
   $('#file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) load(f); });
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -193,13 +226,19 @@
     if ('backup' in d) return backup();
     const box = b.closest('[data-form]');
     document.querySelectorAll('[data-form]').forEach(el => { if ([...el.querySelectorAll('[data-f]')].some(x => x.value !== x.defaultValue)) keep(el.dataset.form); });
-    if (d.go) { view = d.go; wk = null; open = false; goal = ''; forms = {}; scrollTo(0, 0); }
+    if (d.go) { view = d.go; wk = null; open = false; goal = ''; wq = wi = null; forms = {}; scrollTo(0, 0); }
     else if (d.wk) { wk = +d.wk; forms = {}; }
     else if (d.open) open = !open;
     else if (d.skill) { const s = note(d.k).skills, i = s.indexOf(d.skill); i < 0 ? s.push(d.skill) : s.splice(i, 1); save(); }
     else if (d.savenote) { const n = note(d.k); if (!n.text.trim()) { $('#txt').focus(); return say('One line is enough'); } (D().ticks[d.savenote] ||= {})[d.k] = 1; open = false; save(); say('Note saved'); }
     else if (d.tick) { toggle(d.tick, d.k); open = false; save(); if (navigator.vibrate) navigator.vibrate(12); }
     else if (d.side) { const s = D().side; if (s[d.side]) delete s[d.side]; else s[d.side] = { on: T, name: P().side.find(q => q.id === d.side)?.name || '' }; save(); if (navigator.vibrate) navigator.vibrate(12); }
+    else if ('wheel' in d) { const A = C.wheelAreas(P()), t = D().wheel[T]; D().draft ||= t ? { s: { ...t.s }, note: t.note } : { s: {}, note: '' }; const i = A.findIndex(a => !D().draft.s[a.id]); wq = i < 0 ? A.length : i; view = 'quarter'; save(); scrollTo(0, 0); }
+    else if (d.score) { if (e.timeStamp - scored < 300) return; scored = e.timeStamp; const A = C.wheelAreas(P()), s = D().draft.s, full = A.every(a => s[a.id]); s[A[wq].id] = +d.score; wq = full ? A.length : wq + 1; save(); if (wq === A.length) scrollTo(0, 0); } // an accidental double tap mustn't score the next one
+    else if (d.wq) { wq = +d.wq; scrollTo(0, 0); }
+    else if ('wstop' in d) { wq = null; scrollTo(0, 0); }
+    else if ('wsave' in d) { D().wheel[T] = { s: D().draft.s, note: D().draft.note.trim() }; delete D().draft; wq = wi = null; save(); scrollTo(0, 0); say('Wheel saved'); }
+    else if (d.wi) wi = +d.wi;
     else if (d.goal) goal = goal === d.goal ? '' : d.goal;
     else if (d.status) { Object.assign(goalData(goal), { status: d.status, on: T }); save(); say({ active: 'Now active', parked: 'Parked', done: 'Completed' }[d.status]); }
     else if (d.off) { D().off[d.off] = d.to === '1'; save(); say(d.to === '1' ? 'Marked as a week off' : 'This week is scored again'); }

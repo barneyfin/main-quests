@@ -97,7 +97,17 @@ const Core = (() => {
     const l = [...all, ...kept].map(full), by = s => l.filter(g => g.status === s);
     return { active: by('active'), parked: by('parked'), done: by('done').sort((a, b) => a.on < b.on ? 1 : -1) };
   };
-  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, side: {}, off: {}, goals: {}, lastBackup: '' });
+  // Wheel of Life: nine scores out of 10, saved under the day he did them. Never part of the weekly scores.
+  const wheelDays = d => Object.keys(d.wheel).sort();
+  const wheelAreas = plan => plan.wheel ? plan.wheel.groups.flatMap(g => g.areas.map(a => ({ ...a, group: g }))) : [];
+  const wheelAvg = (areas, s) => { const v = areas.map(a => s[a.id]).filter(Boolean); return v.length ? (v.reduce((x, y) => x + y, 0) / v.length).toFixed(1) : ''; };
+  // 'start' until the first one is done, then each review date for a week, unless he did it from three days before.
+  const wheelDue = (plan, d, t) => {
+    if (!plan.wheel) return '';
+    const done = wheelDays(d), due = plan.wheel.due.filter(k => diff(k, t) >= 0 && diff(k, t) <= 7 && !done.some(x => diff(k, x) >= -3));
+    return due.at(-1) || (done.length ? '' : 'start');
+  };
+  const blank = () => ({ ticks: {}, notes: {}, checks: {}, weights: {}, seen: {}, side: {}, off: {}, goals: {}, wheel: {}, lastBackup: '' });
   // Reads a file he picks. A start file changes the plan and only fills gaps; a backup replaces everything.
   const read = (text, now) => {
     let f; try { f = JSON.parse(text); } catch { throw new Error('That file isn’t a Main Quests file.'); }
@@ -108,6 +118,6 @@ const Core = (() => {
     return { plan: p, data: { ...d, weights: { ...(f.weights || {}), ...d.weights } } };
   };
   const write = s => JSON.stringify({ app: 'main-quests', v: 1, kind: 'backup', plan: s.plan, data: s.data });
-  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, isOff, reach, over, light, list, catchUp, checksDue, review, sideList, goalList, blank, read, write };
+  return { add, diff, dow, today, weekOf, monday, inPlan, stageOf, habits, quest, has, target, ticksIn, score, check, checkKey, isOff, reach, over, light, list, catchUp, checksDue, review, sideList, goalList, wheelDays, wheelAreas, wheelAvg, wheelDue, blank, read, write };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
